@@ -1,0 +1,27 @@
+apply plugin: "java"
+
+repositories {
+    mavenCentral()
+}
+
+java {
+    toolchain {
+        languageVersion.set(JavaLanguageVersion.of(17))
+    }
+}
+
+dependencies {
+    testImplementation "org.junit.jupiter:junit-jupiter:5.10.3"
+    testRuntimeOnly "org.junit.platform:junit-platform-launcher:1.10.3"
+}
+
+test {
+    useJUnitPlatform()
+}
+
+testVariants {
+    configureEach { variant, task ->
+        task.systemProperty 'expectedTestVariantValue', variant.environment.TEST_VARIANT_VALUE
+        task.systemProperty 'expectedFlavor', variant.flavor
+    }
+}

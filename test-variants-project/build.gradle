@@ -1,0 +1,9 @@
+apply plugin: "io.eventuate.plugins.gradle.testvariants.TestVariants"
+
+testVariants {
+    variant('one') {
+        flavor 'plain'
+        environment TEST_VARIANT_VALUE: 'one'
+        variant('Two') { environment TEST_VARIANT_VALUE: 'two' }
+    }
+}

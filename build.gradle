@@ -66,7 +66,12 @@ task buildTestPlatformProject(type: GradleBuild) {
     startParameter.projectProperties = [deployUrl: testRepoUrl]
 }
 
-check.dependsOn(buildTestClient, buildTestPlatformProject)
+task buildTestVariantsProject(type: GradleBuild) {
+    dir = file('test-variants-project')
+    tasks = ['testOne', 'testOneTwo']
+}
+
+check.dependsOn(buildTestClient, buildTestPlatformProject, buildTestVariantsProject)
 tasks.withType(Test).configureEach {
     useJUnitPlatform()
 }

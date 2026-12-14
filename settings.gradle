@@ -1,3 +1,4 @@
 rootProject.name="eventuate-plugins-gradle"
 
 include "eventuate-plugins-gradle-publish"
+include "eventuate-plugins-gradle-test-variants"

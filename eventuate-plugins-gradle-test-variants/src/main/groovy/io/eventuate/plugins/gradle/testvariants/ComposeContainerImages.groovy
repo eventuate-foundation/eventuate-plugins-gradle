@@ -82,9 +82,11 @@ class ComposeContainerImages {
     }
 
     private String execute(List<String> command) {
+        // Inside the closure, whose delegate is the ExecSpec, environment would be the spec's own environment
+        Map<String, String> composeEnvironment = environment
         project.providers.exec { spec ->
             spec.commandLine(command)
-            spec.environment(environment)
+            spec.environment(composeEnvironment)
         }.standardOutput.asText.get()
     }
 }

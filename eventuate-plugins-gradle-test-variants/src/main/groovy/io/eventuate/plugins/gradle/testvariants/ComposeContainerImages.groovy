@@ -37,16 +37,16 @@ class ComposeContainerImages {
             throw new GradleException("No containers of the dockerCompose configuration '$configurationName' are running: start them with ./gradlew ${configurationName}ComposeUp")
 
         Map<String, String> serviceImages = [:]
-        Map<String, String> serviceComposeFiles = [:]
+        Map<String, String> serviceConfigHashes = [:]
         execute(['docker', 'inspect', '--format',
-                 '{{index .Config.Labels "com.docker.compose.service"}} {{.Image}} {{index .Config.Labels "com.docker.compose.project.config_files"}}'] + containerIds)
+                 '{{index .Config.Labels "com.docker.compose.service"}} {{.Image}} {{index .Config.Labels "com.docker.compose.config-hash"}}'] + containerIds)
                 .readLines().findAll().each { line ->
-                    def (service, image, configFiles) = line.split(' ', 3).toList()
+                    def (service, image, configHash) = line.split(' ', 3).toList()
                     serviceImages[service] = image
-                    serviceComposeFiles[service] = configFiles
+                    serviceConfigHashes[service] = configHash
                 }
 
-        checkRunningContainersAreTheStack(serviceImages.keySet(), serviceComposeFiles)
+        checkRunningContainersAreTheStack(serviceConfigHashes)
 
         // An image that was built locally and never pushed has no repo digest, so its image ID identifies it
         Map<String, String> digests = execute(['docker', 'image', 'inspect', '--format', '{{.Id}} {{range $i, $d := .RepoDigests}}{{if $i}},{{end}}{{$d}}{{end}}'] + serviceImages.values().toSet().toList())
@@ -58,19 +58,21 @@ class ComposeContainerImages {
         new TreeMap<String, String>(serviceImages.collectEntries { service, image -> [(service): digests[image]] })
     }
 
-    // The configurations share a Compose project and service names, so another configuration's containers can answer for this one's services
-    private void checkRunningContainersAreTheStack(Set<String> runningServices, Map<String, String> serviceComposeFiles) {
-        def services = execute(composeCommand('config', '--services')).readLines().findAll() as Set<String>
-        def notRunning = services - runningServices
+    // The configurations share a Compose project and service names, so another configuration's containers can answer for this one's services.
+    // A running container is this configuration's when its config hash is the one Docker Compose computes for its service from these compose files,
+    // even if another configuration with an identical service definition created it.
+    private void checkRunningContainersAreTheStack(Map<String, String> runningConfigHashes) {
+        Map<String, String> expectedConfigHashes = execute(composeCommand('config', '--hash=*')).readLines().findAll().collectEntries { line ->
+            def (service, configHash) = line.split(' ', 2).toList()
+            [(service): configHash]
+        }
+        def notRunning = expectedConfigHashes.keySet() - runningConfigHashes.keySet()
         if (notRunning)
             throw new GradleException("Services ${notRunning.sort()} of the dockerCompose configuration '$configurationName' are not running: start them with ./gradlew ${configurationName}ComposeUp")
 
-        def composeFilePaths = composeFiles.collect { it.canonicalPath } as Set<String>
-        def startedFromOtherFiles = serviceComposeFiles.findAll { service, configFiles ->
-            (configFiles.split(',').collect { new File(it).canonicalPath } as Set<String>) != composeFilePaths
-        }
-        if (startedFromOtherFiles)
-            throw new GradleException("Containers ${startedFromOtherFiles.keySet().sort()} were not started from the compose files of the dockerCompose configuration '$configurationName' (${composeFiles*.name.join(', ')}), but from ${startedFromOtherFiles.values().toSet().join(', ')}: run ./gradlew ${configurationName}ComposeUp")
+        def differentDefinitions = runningConfigHashes.findAll { service, configHash -> expectedConfigHashes[service] != configHash }.keySet()
+        if (differentDefinitions)
+            throw new GradleException("Containers ${differentDefinitions.sort()} are running, but with a different definition from the compose files of the dockerCompose configuration '$configurationName' (${composeFiles*.name.join(', ')}): run ./gradlew ${configurationName}ComposeUp")
     }
 
     private List<String> composeCommand(String... args) {

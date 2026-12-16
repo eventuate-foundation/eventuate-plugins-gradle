@@ -17,12 +17,14 @@ import org.gradle.api.tasks.testing.testng.TestNGOptions
  * Registers a Test task for each test variant, such as testMysqlBinlogKafkaDbId, in each subproject that takes part in it.
  * Applied to the root project, which declares the variants in its testVariants block.
  * A variant's tests run against the containers of the root dockerCompose configuration with its name, or its nearest ancestor's name.
+ * A variant that declares a composeStack block gets a configuration created from it.
  */
 class TestVariantsPlugin implements Plugin<Project> {
 
     @Override
     void apply(Project project) {
         def declaration = project.extensions.create('testVariants', TestVariantsExtension)
+        declaration.root = project
         Map<String, ComposeContainerImages> composeImages = [:]
 
         project.subprojects { Project subproject ->
@@ -100,7 +102,7 @@ class TestVariantsPlugin implements Plugin<Project> {
         Map<String, String> environment = (dockerCompose.environment.get() + settings.environment.get())
                 .collectEntries { variable, value -> [(variable): value.toString()] }
         List<File> composeFiles = settings.useComposeFiles.get().collect { root.file(it) }
-        new ComposeContainerImages(root, name, composeFiles, environment, settings.projectName.getOrNull())
+        new ComposeContainerImages(root, name, composeFiles, settings.startedServices.get(), environment, settings.projectName.getOrNull())
     }
 
     // The includes, excludes and onlyIf conditions are not copied: the subproject's testVariants block controls them

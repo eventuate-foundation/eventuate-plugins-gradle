@@ -11,6 +11,10 @@ class TestVariant {
     final Map<String, String> environment = [:]
     boolean optIn
     TestVariant parent
+    // The variant's own or inherited compose stack, or null
+    ComposeStack compose
+    // Whether the variant declares a composeStack block, and so gets its own dockerCompose configuration
+    boolean declaresCompose
 
     // Suffix and configuration of each nested variant, declared once this variant is fully configured
     final Map<String, Closure> nestedVariants = new LinkedHashMap<>()
@@ -34,6 +38,20 @@ class TestVariant {
         attributes.putAll(parent.attributes)
         environment.putAll(parent.environment)
         optIn = parent.optIn
+        compose = parent.compose?.copy()
+    }
+
+    /**
+     * Declares the variant's compose stack, from which the plugin creates the dockerCompose configuration named after the variant.
+     * It is not called compose, because inside a variant closure that name resolves to Groovy's Closure.compose(Closure).
+     */
+    void composeStack(Closure configuration) {
+        if (compose == null)
+            compose = new ComposeStack()
+        declaresCompose = true
+        configuration.delegate = compose
+        configuration.resolveStrategy = Closure.DELEGATE_FIRST
+        configuration.call()
     }
 
     void optIn(boolean optIn) {

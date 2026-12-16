@@ -25,20 +25,20 @@ class TestVariantsPlugin implements Plugin<Project> {
     void apply(Project project) {
         def declaration = project.extensions.create('testVariants', TestVariantsExtension)
         declaration.root = project
-        Map<String, ComposeContainerImages> composeImages = [:]
+        Map<String, ComposeContainers> composeContainers = [:]
 
         project.subprojects { Project subproject ->
             subproject.plugins.withType(JavaPlugin) {
                 def selection = subproject.extensions.create('testVariants', SubprojectTestVariantsExtension)
                 subproject.afterEvaluate {
-                    registerVariantTasks(subproject, declaration, selection, composeImages)
+                    registerVariantTasks(subproject, declaration, selection, composeContainers)
                 }
             }
         }
     }
 
     private static void registerVariantTasks(Project project, TestVariantsExtension declaration, SubprojectTestVariantsExtension selection,
-                                             Map<String, ComposeContainerImages> composeImages) {
+                                             Map<String, ComposeContainers> composeContainers) {
         checkSelection(project, declaration, selection)
 
         def variables = declaration.variants.values().collectMany { it.environment.keySet() } as Set<String>
@@ -46,8 +46,8 @@ class TestVariantsPlugin implements Plugin<Project> {
         def testSourceSet = project.extensions.getByType(SourceSetContainer).getByName(SourceSet.TEST_SOURCE_SET_NAME)
 
         declaration.variants.values().findAll { takesPartIn(selection, it) }.each { variant ->
-            def images = composeConfigurationName(project.rootProject, variant)?.with { name ->
-                composeImages.computeIfAbsent(name) { composeContainerImages(project.rootProject, name) }
+            def containers = composeConfigurationName(project.rootProject, variant)?.with { name ->
+                composeContainers.computeIfAbsent(name) { createComposeContainers(project.rootProject, name) }
             }
             project.tasks.register(taskName(variant), Test) { Test task ->
                 task.group = 'verification'
@@ -57,7 +57,7 @@ class TestVariantsPlugin implements Plugin<Project> {
 
                 copyExecutionSettings(test.get(), task)
                 setEnvironment(task, variables, variant)
-                declareInputs(task, variant, images)
+                declareInputs(task, variant, containers)
 
                 selection.configurers.each { it.call(variant, task) }
             }
@@ -96,13 +96,13 @@ class TestVariantsPlugin implements Plugin<Project> {
         null
     }
 
-    private static ComposeContainerImages composeContainerImages(Project root, String name) {
+    private static ComposeContainers createComposeContainers(Project root, String name) {
         def dockerCompose = root.extensions.getByName('dockerCompose')
         def settings = dockerCompose.nested(name)
         Map<String, String> environment = (dockerCompose.environment.get() + settings.environment.get())
                 .collectEntries { variable, value -> [(variable): value.toString()] }
         List<File> composeFiles = settings.useComposeFiles.get().collect { root.file(it) }
-        new ComposeContainerImages(root, name, composeFiles, settings.startedServices.get(), environment, settings.projectName.getOrNull())
+        new ComposeContainers(root, name, composeFiles, settings.startedServices.get(), environment, settings.projectName.getOrNull())
     }
 
     // The includes, excludes and onlyIf conditions are not copied: the subproject's testVariants block controls them
@@ -138,17 +138,17 @@ class TestVariantsPlugin implements Plugin<Project> {
     }
 
     // Gradle doesn't track a Test task's environment, and doesn't see the containers that the tests run against
-    private static void declareInputs(Test task, TestVariant variant, ComposeContainerImages images) {
+    private static void declareInputs(Test task, TestVariant variant, ComposeContainers containers) {
         variant.environment.each { name, value -> task.inputs.property("testVariant.env.$name", value) }
         variant.attributes.each { name, value -> task.inputs.property("testVariant.attr.$name", value) }
 
-        if (images != null) {
-            task.inputs.files(images.composeFiles)
+        if (containers != null) {
+            task.inputs.files(containers.composeFiles)
                     .withPropertyName('testVariant.compose.files')
                     .withPathSensitivity(PathSensitivity.RELATIVE)
-            task.inputs.property('testVariant.compose.environment', images.environment)
+            task.inputs.property('testVariant.compose.environment', containers.environment)
             // Evaluated just before the task runs, so Docker is queried only for the variant tasks that run, once their containers are started
-            task.inputs.property('testVariant.compose.images', task.project.provider { images.get() })
+            task.inputs.property('testVariant.compose.containers', task.project.provider { containers.get() })
         }
 
         // Images that tests start with Testcontainers are not inputs, so a variant whose tests can start a snapshot image is never reused
